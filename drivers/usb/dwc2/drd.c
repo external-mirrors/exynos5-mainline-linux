@@ -156,6 +156,17 @@ static int dwc2_drd_role_sw_set(struct usb_role_switch *sw, enum usb_role role)
 
 	spin_unlock_irqrestore(&hsotg->lock, flags);
 
+	/*
+	 * Some cores (e.g. Exynos5250) don't implement the GOTGCTL session
+	 * overrides, so A/B session valid follow the real VBUS. If VBUS is
+	 * already present (e.g. left on by the bootloader), the session looks
+	 * "already" valid although the core is still forced into the other
+	 * mode. Switch whenever the current mode doesn't match the role.
+	 */
+	if (role != USB_ROLE_NONE &&
+	    (role == USB_ROLE_HOST) != !!dwc2_is_host_mode(hsotg))
+		already = 0;
+
 	if (!already && hsotg->dr_mode == USB_DR_MODE_OTG)
 		/* This will raise a Connector ID Status Change Interrupt */
 		dwc2_force_mode(hsotg, role == USB_ROLE_HOST);
