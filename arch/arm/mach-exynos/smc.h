@@ -29,12 +29,28 @@
 #define SMC_CMD_REG		(-101)
 
 /* defines for SMC_CMD_REG */
+#define SMC_REG_CLASS_CP15	(0x0 << 30)
 #define SMC_REG_CLASS_SFR_W	(0x1 << 30)
+#define SMC_REG_ID_CP15(CRn, Op1, CRm, Op2) \
+		(SMC_REG_CLASS_CP15 | (CRn << 10) | (Op1 << 7) | (CRm << 3) | (Op2))
 #define SMC_REG_ID_SFR_W(addr)	(SMC_REG_CLASS_SFR_W | ((addr) >> 2))
 
 #ifndef __ASSEMBLY__
 
 extern void exynos_smc(u32 cmd, u32 arg1, u32 arg2, u32 arg3);
+
+#ifdef CONFIG_ARCH_EXYNOS5
+static inline void exynos5_set_auxcr(u32 mask)
+{
+	u32 aux_cr;
+
+	asm volatile("mrc p15, 0, %0, c1, c0, 1" : "=r" (aux_cr));
+
+	exynos_smc(SMC_CMD_REG, SMC_REG_ID_CP15(1, 0, 0, 1), aux_cr | mask, 0);
+	isb();
+	dsb();
+}
+#endif
 
 #endif /* __ASSEMBLY__ */
 

@@ -9,6 +9,10 @@
 #include <asm/spectre.h>
 #include <asm/system_misc.h>
 
+#ifdef CONFIG_ARCH_EXYNOS5
+#include "../mach-exynos/smc.h"
+#endif
+
 #ifdef CONFIG_ARM_PSCI
 static int __maybe_unused spectre_v2_get_cpu_fw_mitigation_state(void)
 {
@@ -256,6 +260,10 @@ static __maybe_unused bool cpu_v7_check_auxcr_set(bool *warned,
 						  u32 mask, const char *msg)
 {
 	u32 aux_cr;
+
+#ifdef CONFIG_ARCH_EXYNOS5
+	exynos5_set_auxcr(mask);
+#endif
 
 	asm("mrc p15, 0, %0, c1, c0, 1" : "=r" (aux_cr));
 
