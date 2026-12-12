@@ -1,0 +1,50 @@
+# Build the kernel and boot it on a Nexus 10 (manta) in CI-tron. The test
+# passes once the kernel has started boot2container from its initramfs.
+
+include:
+  - remote: https://gitlab.freedesktop.org/gfx-ci/ci-tron/-/raw/51c24cae828e84970a1d2bf29525538ff5b0a1ac/.gitlab-ci/dut.yml
+
+build-manta:
+  image: debian:trixie-slim
+  tags:
+    - kernel-build
+  variables:
+    ARCH: arm
+    CROSS_COMPILE: arm-linux-gnueabihf-
+    CCACHE_DIR: /ccache
+  script:
+    - apt-get update -qq
+    - apt-get install -qq --no-install-recommends
+        bc bison build-essential ca-certificates ccache flex gcc-arm-linux-gnueabihf
+        kmod libelf-dev libssl-dev python3
+    - make CC="ccache ${CROSS_COMPILE}gcc" exynos5_defconfig
+    - make CC="ccache ${CROSS_COMPILE}gcc" -j"$(nproc)" zImage samsung/exynos5250-manta.dtb
+    # the manta's boots_db entry unpacks its kernel from an archive
+    - mkdir -p out/boot
+    - cp arch/arm/boot/zImage out/boot/vmlinuz
+    - tar -C out -czf kernel.tar.gz boot/vmlinuz
+  artifacts:
+    paths:
+      - kernel.tar.gz
+      - arch/arm/boot/dts/samsung/exynos5250-manta.dtb
+
+test-manta:
+  extends: .ci-tron-job-v1
+  needs:
+    - job: build-manta
+      artifacts: false
+  tags:
+    - dt:top-level:compatible:google:manta
+    - ci-tron:priority:default
+  variables:
+    # runs on the gateway, which only needs the artifacts
+    GIT_STRATEGY: none
+    CI_TRON_JOB_TEMPLATE_PROJECT_URL: https://gitlab.freedesktop.org/gfx-ci/ci-tron
+    CI_TRON_JOB_TEMPLATE_COMMIT: 51c24cae828e84970a1d2bf29525538ff5b0a1ac
+    CI_TRON_KERNEL__URL: glartifact://build-manta/kernel.tar.gz
+    # ties the serial log to the DUT in salad; the job also needs at least one
+    # cmdline entry, the rest comes from the manta's boots_db entry
+    CI_TRON_KERNEL_CMDLINE__SALAD: 'SALAD.machine_id={{ dut.id }}'
+    CI_TRON_DTB__DTB__URL: glartifact://build-manta/arch/arm/boot/dts/samsung/exynos5250-manta.dtb
+    CI_TRON_PATTERN__JOB_SUCCESS__REGEX: Setting up boot2container
+    CI_TRON_PATTERN__SESSION_END__REGEX: Setting up boot2container
