@@ -1,0 +1,45 @@
+include:
+  - remote: https://gitlab.freedesktop.org/gfx-ci/ci-tron/-/raw/51c24cae828e84970a1d2bf29525538ff5b0a1ac/.gitlab-ci/dut.yml
+
+build-manta:
+  image: debian:trixie-slim
+  tags:
+    - kernel-build
+  variables:
+    ARCH: arm
+    CROSS_COMPILE: arm-linux-gnueabihf-
+    CCACHE_DIR: /ccache
+  script:
+    - apt-get update -qq
+    - apt-get install -qq --no-install-recommends
+        bc bison build-essential ca-certificates ccache cpio flex gcc-arm-linux-gnueabihf
+        kmod libelf-dev libssl-dev python3 zstd
+    - make CC="ccache ${CROSS_COMPILE}gcc" exynos5_defconfig
+    - make CC="ccache ${CROSS_COMPILE}gcc" -j"$(nproc)" zImage modules samsung/exynos5250-manta.dtb
+    - make CC="ccache ${CROSS_COMPILE}gcc" INSTALL_MOD_PATH=modroot/usr INSTALL_MOD_STRIP=1 modules_install
+    - (cd modroot && find . | cpio -o -H newc --quiet > ../modules.cpio)
+    - gzip -9 modules.cpio
+  artifacts:
+    paths:
+      - arch/arm/boot/zImage
+      - arch/arm/boot/dts/samsung/exynos5250-manta.dtb
+      - modules.cpio.gz
+
+test-manta:
+  extends: .ci-tron-job-v1
+  needs:
+    - job: build-manta
+      artifacts: false
+  tags:
+    - dt:top-level:compatible:google:manta
+    - ci-tron:priority:default
+  variables:
+    GIT_STRATEGY: none
+    CI_TRON_JOB_TEMPLATE_PROJECT_URL: https://gitlab.freedesktop.org/gfx-ci/ci-tron
+    CI_TRON_JOB_TEMPLATE_COMMIT: 51c24cae828e84970a1d2bf29525538ff5b0a1ac
+    CI_TRON_KERNEL__URL: glartifact://build-manta/arch/arm/boot/zImage
+    CI_TRON_KERNEL_CMDLINE__SALAD: 'SALAD.machine_id={{ dut.id }}'
+    CI_TRON_DTB__DTB__URL: glartifact://build-manta/arch/arm/boot/dts/samsung/exynos5250-manta.dtb
+    CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__MODULES__URL: glartifact://build-manta/modules.cpio.gz
+    CI_TRON_PATTERN__JOB_SUCCESS__REGEX: Setting up boot2container
+    CI_TRON_PATTERN__SESSION_END__REGEX: Setting up boot2container
