@@ -1,5 +1,6 @@
-# Build the kernel and boot it on a Nexus 10 (manta) in CI-tron. The test
-# passes once the kernel has started boot2container from its initramfs.
+# Build the kernel and boot it on a Nexus 10 (manta) in CI-tron. The latest
+# successful build of this branch is also the manta's default kernel, which
+# CI-tron boots for registration and training (boots_db on the gateway).
 
 include:
   - remote: https://gitlab.freedesktop.org/gfx-ci/ci-tron/-/raw/51c24cae828e84970a1d2bf29525538ff5b0a1ac/.gitlab-ci/dut.yml
@@ -15,18 +16,19 @@ build-manta:
   script:
     - apt-get update -qq
     - apt-get install -qq --no-install-recommends
-        bc bison build-essential ca-certificates ccache flex gcc-arm-linux-gnueabihf
+        bc bison build-essential ca-certificates ccache cpio flex gcc-arm-linux-gnueabihf
         kmod libelf-dev libssl-dev python3
     - make CC="ccache ${CROSS_COMPILE}gcc" exynos5_defconfig
-    - make CC="ccache ${CROSS_COMPILE}gcc" -j"$(nproc)" zImage samsung/exynos5250-manta.dtb
-    # the manta's boots_db entry unpacks its kernel from an archive
-    - mkdir -p out/boot
-    - cp arch/arm/boot/zImage out/boot/vmlinuz
-    - tar -C out -czf kernel.tar.gz boot/vmlinuz
+    - make CC="ccache ${CROSS_COMPILE}gcc" -j"$(nproc)" zImage modules samsung/exynos5250-manta.dtb
+    # appended to the default boot's initramfs, where b2c loads g_cdc from it
+    - make CC="ccache ${CROSS_COMPILE}gcc" INSTALL_MOD_PATH=modroot/usr INSTALL_MOD_STRIP=1 modules_install
+    - (cd modroot && find . | cpio -o -H newc --quiet > ../modules.cpio)
+    - gzip -9 modules.cpio
   artifacts:
     paths:
-      - kernel.tar.gz
+      - arch/arm/boot/zImage
       - arch/arm/boot/dts/samsung/exynos5250-manta.dtb
+      - modules.cpio.gz
 
 test-manta:
   extends: .ci-tron-job-v1
@@ -41,10 +43,11 @@ test-manta:
     GIT_STRATEGY: none
     CI_TRON_JOB_TEMPLATE_PROJECT_URL: https://gitlab.freedesktop.org/gfx-ci/ci-tron
     CI_TRON_JOB_TEMPLATE_COMMIT: 51c24cae828e84970a1d2bf29525538ff5b0a1ac
-    CI_TRON_KERNEL__URL: glartifact://build-manta/kernel.tar.gz
+    CI_TRON_KERNEL__URL: glartifact://build-manta/arch/arm/boot/zImage
     # ties the serial log to the DUT in salad; the job also needs at least one
     # cmdline entry, the rest comes from the manta's boots_db entry
     CI_TRON_KERNEL_CMDLINE__SALAD: 'SALAD.machine_id={{ dut.id }}'
     CI_TRON_DTB__DTB__URL: glartifact://build-manta/arch/arm/boot/dts/samsung/exynos5250-manta.dtb
+    CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__MODULES__URL: glartifact://build-manta/modules.cpio.gz
     CI_TRON_PATTERN__JOB_SUCCESS__REGEX: Setting up boot2container
     CI_TRON_PATTERN__SESSION_END__REGEX: Setting up boot2container
